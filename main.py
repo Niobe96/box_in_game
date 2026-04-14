@@ -1,11 +1,5 @@
 """
-2D 자동 전투 시뮬레이터 (Auto Battle Simulator) - Enhanced
-==========================================================
-- 캐릭터 이미지 자동 로드 (characters/ 폴더)
-- 팔 컴포넌트 + 공격 애니메이션
-- 사운드 시스템 (sounds/ 폴더)
-- 대각선 이동 + 벽 바운싱
-- 삼각함수 기반 유도 투사체
+2D 자동 전투 시뮬레이터 (Auto Battle Simulator) - Customization
 """
 
 import pygame
@@ -13,16 +7,17 @@ import math
 import random
 import sys
 import os
+import shutil
+import tkinter as tk
+from tkinter import filedialog as fd
 
 # ═══════════════════════════════════════════════════
-# 상수 정의 (Constants)
+# 상수 정의
 # ═══════════════════════════════════════════════════
-
 SCREEN_WIDTH = 1000
 SCREEN_HEIGHT = 700
 FPS = 60
 
-# 색상 정의
 COLOR_BG = (15, 15, 25)
 COLOR_BG_GRID = (25, 25, 40)
 COLOR_WHITE = (255, 255, 255)
@@ -30,13 +25,11 @@ COLOR_BLACK = (0, 0, 0)
 COLOR_RED = (255, 60, 60)
 COLOR_BLUE = (60, 120, 255)
 COLOR_YELLOW = (255, 220, 50)
-COLOR_GREEN = (80, 220, 80)
 COLOR_HP_BG = (40, 40, 50)
 COLOR_HP_RED = (220, 50, 50)
 COLOR_HP_BLUE = (50, 130, 220)
 COLOR_HP_BORDER = (80, 80, 100)
 
-# 플레이어 1 (빨강 계열)
 P1_COLOR = (255, 80, 80)
 P1_COLOR_DARK = (180, 40, 40)
 P1_COLOR_GLOW = (255, 120, 120)
@@ -45,7 +38,6 @@ P1_PROJ_GLOW = (255, 160, 80)
 P1_ARM_COLOR = (255, 100, 100)
 P1_ARM_GLOW = (255, 150, 130)
 
-# 플레이어 2 (파랑 계열)
 P2_COLOR = (80, 140, 255)
 P2_COLOR_DARK = (40, 80, 180)
 P2_COLOR_GLOW = (120, 170, 255)
@@ -54,230 +46,122 @@ P2_PROJ_GLOW = (100, 180, 255)
 P2_ARM_COLOR = (100, 150, 255)
 P2_ARM_GLOW = (140, 180, 255)
 
-# 캐릭터 설정 (속도 1.5배 적용)
-CHAR_SIZE = 32
-CHAR_HP = 100
-CHAR_ATTACK = 10
-CHAR_SPEED = 4.5          # 3 * 1.5
-ATTACK_COOLDOWN = 180     # 360도 회전 난사 속도
-
-# 투사체 설정 (속도 1.5배 적용)
-PROJ_SPEED = 10.5          # 7 * 1.5
-PROJ_SIZE = 6
-
-# 파티클 설정
-PARTICLE_COUNT = 10
-PARTICLE_LIFETIME = 22
-
-# 팔 설정
-ARM_LENGTH = 24
-ARM_THICKNESS = 5
-ARM_HAND_RADIUS = 5
-ARM_ATTACK_DURATION = 28   # 프레임 수
-
-# 에셋 경로
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-CHARACTERS_DIR = os.path.join(BASE_DIR, "characters")
-SOUNDS_DIR = os.path.join(BASE_DIR, "sounds")
-WEAPONS_DIR = os.path.join(BASE_DIR, "weapons")
+DIRS = {
+    'characters': os.path.join(BASE_DIR, "characters"),
+    'weapons': os.path.join(BASE_DIR, "weapons"),
+    'projectiles': os.path.join(BASE_DIR, "projectiles"),
+    'sounds': os.path.join(BASE_DIR, "sounds"),
+    'hit_effects': os.path.join(BASE_DIR, "hit_effects"),
+    'hit_sounds': os.path.join(BASE_DIR, "hit_sounds"),
+}
 
-# 지원 이미지 확장자
-IMAGE_EXTENSIONS = ('.png', '.jpg', '.jpeg', '.bmp', '.gif', '.webp')
+for d in DIRS.values():
+    os.makedirs(d, exist_ok=True)
 
+IMAGE_EXTS = ('.png', '.jpg', '.jpeg', '.bmp', '.gif', '.webp')
+SOUND_EXTS = ('.wav', '.ogg', '.mp3')
 
 # ═══════════════════════════════════════════════════
-# 유틸리티 함수
+# 파일/에셋 유틸리티
 # ═══════════════════════════════════════════════════
+def get_files_in_dir(path, extensions):
+    res = ['기본(Default)']
+    if os.path.exists(path):
+        for f in os.listdir(path):
+            if f.lower().endswith(extensions):
+                res.append(f)
+    return res
 
-def load_character_image(image_path, diameter):
-    """
-    캐릭터 이미지를 로드하고 원형으로 자동 변환.
-    - 정사각형으로 중앙 크롭
-    - 지정 크기로 리사이즈
-    - 원형 마스크 적용
-    """
-    if not image_path or not os.path.exists(image_path):
-        return None
-
-    try:
-        original = pygame.image.load(image_path).convert_alpha()
-        w, h = original.get_size()
-
-        # 정사각형 중앙 크롭
-        if w != h:
-            crop_size = min(w, h)
-            crop_x = (w - crop_size) // 2
-            crop_y = (h - crop_size) // 2
-            original = original.subsurface(
-                pygame.Rect(crop_x, crop_y, crop_size, crop_size)
-            )
-
-        # 지정 크기로 스케일
-        scaled = pygame.transform.smoothscale(original, (diameter, diameter))
-
-        # 원형 마스크 적용
-        result = pygame.Surface((diameter, diameter), pygame.SRCALPHA)
-        pygame.draw.circle(
-            result, (255, 255, 255, 255),
-            (diameter // 2, diameter // 2), diameter // 2
-        )
-        result.blit(scaled, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
-
-        return result
-    except Exception as e:
-        print(f"[WARNING] 이미지 로드 실패: {image_path} - {e}")
-        return None
-
-
-def find_character_image(player_id):
-    """
-    characters/ 폴더에서 플레이어 이미지를 자동 탐색.
-    player1.png, player1.jpg 등 'player1' 또는 'p1'으로 시작하는 파일 탐색.
-    """
-    if not os.path.exists(CHARACTERS_DIR):
-        return None
-
-    search_prefixes = [f"player{player_id}", f"p{player_id}", f"char{player_id}"]
-
-    for filename in os.listdir(CHARACTERS_DIR):
-        name_lower = filename.lower()
-        ext = os.path.splitext(name_lower)[1]
-        if ext not in IMAGE_EXTENSIONS:
-            continue
-        name_only = os.path.splitext(name_lower)[0]
-        for prefix in search_prefixes:
-            if name_only == prefix or name_only.startswith(prefix):
-                return os.path.join(CHARACTERS_DIR, filename)
-
+def upload_file(category):
+    """tkinter filedialog 열고 파일 복사 후 파일명 반환"""
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes('-topmost', True)
+    
+    exts = SOUND_EXTS if 'sound' in category else IMAGE_EXTS
+    file_types = [("Media Files", "*" + " *".join(exts)), ("All files", "*.*")]
+    
+    file_path = fd.askopenfilename(title=f"{category} 파일 선택", filetypes=file_types)
+    root.destroy()
+    
+    if file_path:
+        dest_dir = DIRS.get(category)
+        if dest_dir:
+            file_name = os.path.basename(file_path)
+            dest_path = os.path.join(dest_dir, file_name)
+            try:
+                shutil.copy(file_path, dest_path)
+                return file_name
+            except Exception as e:
+                print(f"[Error] 파일 복사 실패: {e}")
     return None
 
-def load_weapon_image(image_path, size):
-    """
-    무기 이미지를 로드 (비율을 유지하며 스케일링)
-    """
-    if not image_path or not os.path.exists(image_path):
+def load_image(folder_key, filename, size, circular=False):
+    if filename == '기본(Default)' or not filename:
         return None
-
+    path = os.path.join(DIRS[folder_key], filename)
+    if not os.path.exists(path):
+        return None
     try:
-        original = pygame.image.load(image_path).convert_alpha()
-        w, h = original.get_size()
-        scale = size / max(w, h)
-        scaled = pygame.transform.smoothscale(original, (int(w * scale), int(h * scale)))
-        return scaled
-    except Exception as e:
-        print(f"[WARNING] 무기 이미지 로드 실패: {image_path} - {e}")
+        img = pygame.image.load(path).convert_alpha()
+        w, h = img.get_size()
+        if circular:
+            crop_size = min(w, h)
+            crop_x, crop_y = (w - crop_size) // 2, (h - crop_size) // 2
+            img = img.subsurface(pygame.Rect(crop_x, crop_y, crop_size, crop_size))
+            scaled = pygame.transform.smoothscale(img, (size, size))
+            res = pygame.Surface((size, size), pygame.SRCALPHA)
+            pygame.draw.circle(res, (255, 255, 255, 255), (size // 2, size // 2), size // 2)
+            res.blit(scaled, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+            return res
+        else:
+            scale = size / max(w, h)
+            return pygame.transform.smoothscale(img, (int(w * scale), int(h * scale)))
+    except:
         return None
 
-def find_weapon_image(player_id):
-    """
-    weapons/ 폴더에서 플레이어의 무기 이미지를 자동 탐색.
-    weapon1.png, w1.png, gun1.png 등 탐색.
-    """
-    if not os.path.exists(WEAPONS_DIR):
+def load_sound(folder_key, filename):
+    if filename == '기본(Default)' or not filename:
         return None
-
-    search_prefixes = [f"weapon{player_id}", f"w{player_id}", f"gun{player_id}"]
-
-    for filename in os.listdir(WEAPONS_DIR):
-        name_lower = filename.lower()
-        ext = os.path.splitext(name_lower)[1]
-        if ext not in IMAGE_EXTENSIONS:
-            continue
-        name_only = os.path.splitext(name_lower)[0]
-        for prefix in search_prefixes:
-            if name_only == prefix or name_only.startswith(prefix):
-                return os.path.join(WEAPONS_DIR, filename)
-
+    path = os.path.join(DIRS[folder_key], filename)
+    if os.path.exists(path):
+        try:
+            return pygame.mixer.Sound(path)
+        except:
+            pass
     return None
 
 def lerp_angle(a, b, t):
-    """두 각도 사이를 부드럽게 보간 (최단 경로)"""
     diff = b - a
-    # 최단 경로 보정
-    while diff > math.pi:
-        diff -= 2 * math.pi
-    while diff < -math.pi:
-        diff += 2 * math.pi
+    while diff > math.pi: diff -= 2 * math.pi
+    while diff < -math.pi: diff += 2 * math.pi
     return a + diff * t
 
-
-def ease_out_back(t):
-    """오버슈트 이징 (탄력적인 공격 느낌)"""
-    c1 = 1.70158
-    c3 = c1 + 1
-    return 1 + c3 * pow(t - 1, 3) + c1 * pow(t - 1, 2)
-
-
-def ease_out_cubic(t):
-    """부드러운 감속 이징"""
-    return 1 - pow(1 - t, 3)
-
-
 # ═══════════════════════════════════════════════════
-# 사운드 매니저 (Sound Manager)
+# 클래스 (이펙트/투사체/팔/캐릭터)
 # ═══════════════════════════════════════════════════
-
-class SoundManager:
-    """
-    sounds/ 폴더에서 사운드를 자동 로드.
-    파일이 없으면 무음으로 작동.
-    
-    지원 파일:
-      - attack1.wav / attack1.ogg : 플레이어 1 공격
-      - attack2.wav / attack2.ogg : 플레이어 2 공격
-      - hit.wav / hit.ogg         : 피격
-      - victory.wav / victory.ogg : 승리
-    """
-
-    def __init__(self):
-        self.sounds = {}
-        self.enabled = False
-
-        try:
-            pygame.mixer.init()
-            self.enabled = True
-        except Exception:
-            print("[INFO] 오디오 장치를 초기화할 수 없습니다. 무음 모드로 작동합니다.")
-            return
-
-        sound_names = ['attack1', 'attack2', 'hit', 'victory']
-        sound_exts = ['.wav', '.ogg', '.mp3']
-
-        for name in sound_names:
-            for ext in sound_exts:
-                path = os.path.join(SOUNDS_DIR, name + ext)
-                if os.path.exists(path):
-                    try:
-                        self.sounds[name] = pygame.mixer.Sound(path)
-                        print(f"[OK] 사운드 로드: {name}{ext}")
-                    except Exception as e:
-                        print(f"[WARNING] 사운드 로드 실패: {path} - {e}")
-                    break
-
-    def play(self, name):
-        """사운드 재생 (파일이 없으면 무시)"""
-        if self.enabled and name in self.sounds:
-            self.sounds[name].play()
-
-
-# ═══════════════════════════════════════════════════
-# 파티클 클래스 (Particle Effects)
-# ═══════════════════════════════════════════════════
-
 class Particle:
-    """피격 시 발생하는 파티클 이펙트"""
-
-    def __init__(self, x, y, color):
+    def __init__(self, x, y, color, custom_img=None):
         self.x = x
         self.y = y
-        angle = random.uniform(0, 2 * math.pi)
-        speed = random.uniform(2.0, 6.0)
-        self.dx = math.cos(angle) * speed
-        self.dy = math.sin(angle) * speed
-        self.color = color
-        self.lifetime = PARTICLE_LIFETIME
-        self.max_lifetime = PARTICLE_LIFETIME
-        self.size = random.uniform(2, 6)
+        self.custom_img = custom_img
+        
+        self.lifetime = 22
+        self.max_lifetime = 22
+        
+        if custom_img:
+            # 커스텀 이미지가 있으면 제자리에서 커졌다가 사라짐
+            self.dx = 0
+            self.dy = 0
+            self.size = 10
+        else:
+            angle = random.uniform(0, 2 * math.pi)
+            speed = random.uniform(2.0, 6.0)
+            self.dx = math.cos(angle) * speed
+            self.dy = math.sin(angle) * speed
+            self.color = color
+            self.size = random.uniform(2, 6)
 
     def update(self):
         self.x += self.dx
@@ -285,29 +169,29 @@ class Particle:
         self.dx *= 0.94
         self.dy *= 0.94
         self.lifetime -= 1
+        if self.custom_img:
+            self.size += 1.5
 
     def draw(self, surface):
-        if self.lifetime <= 0:
-            return
+        if self.lifetime <= 0: return
         alpha_ratio = self.lifetime / self.max_lifetime
-        r = min(255, int(self.color[0] * alpha_ratio))
-        g = min(255, int(self.color[1] * alpha_ratio))
-        b = min(255, int(self.color[2] * alpha_ratio))
-        size = max(1, int(self.size * alpha_ratio))
-        pygame.draw.circle(surface, (r, g, b), (int(self.x), int(self.y)), size)
-
-    def is_alive(self):
-        return self.lifetime > 0
-
-
-# ═══════════════════════════════════════════════════
-# 데미지 텍스트 클래스 (Floating Damage Text)
-# ═══════════════════════════════════════════════════
+        
+        if self.custom_img:
+            w, h = self.custom_img.get_size()
+            scale = self.size / max(w, h)
+            scaled = pygame.transform.smoothscale(self.custom_img, (int(w*scale), int(h*scale)))
+            scaled.set_alpha(int(255 * alpha_ratio))
+            rect = scaled.get_rect(center=(int(self.x), int(self.y)))
+            surface.blit(scaled, rect)
+        else:
+            r = min(255, int(self.color[0] * alpha_ratio))
+            g = min(255, int(self.color[1] * alpha_ratio))
+            b = min(255, int(self.color[2] * alpha_ratio))
+            draw_size = max(1, int(self.size * alpha_ratio))
+            pygame.draw.circle(surface, (r, g, b), (int(self.x), int(self.y)), draw_size)
 
 class DamageText:
-    """피격 시 표시되는 데미지 숫자"""
-
-    def __init__(self, x, y, damage, color):
+    def __init__(self, x, y, damage, color, font):
         self.x = x
         self.y = y
         self.damage = damage
@@ -315,7 +199,7 @@ class DamageText:
         self.lifetime = 50
         self.max_lifetime = 50
         self.dy = -2.5
-        self.font = pygame.font.SysFont("malgungothic", 20, bold=True)
+        self.font = font
 
     def update(self):
         self.y += self.dy
@@ -323,362 +207,230 @@ class DamageText:
         self.lifetime -= 1
 
     def draw(self, surface):
-        if self.lifetime <= 0:
-            return
-        alpha_ratio = self.lifetime / self.max_lifetime
-        r = min(255, int(self.color[0]))
-        g = min(255, int(self.color[1]))
-        b = min(255, int(self.color[2]))
-        text_surface = self.font.render(f"-{self.damage}", True, (r, g, b))
+        if self.lifetime <= 0: return
+        r, g, b = self.color
+        text_surf = self.font.render(f"-{self.damage}", True, (r, g, b))
         outline = self.font.render(f"-{self.damage}", True, COLOR_BLACK)
-        tx = int(self.x) - text_surface.get_width() // 2
+        tx = int(self.x) - text_surf.get_width() // 2
         ty = int(self.y)
         surface.blit(outline, (tx + 1, ty + 1))
         surface.blit(outline, (tx - 1, ty - 1))
-        surface.blit(text_surface, (tx, ty))
-
-    def is_alive(self):
-        return self.lifetime > 0
-
-
-# ═══════════════════════════════════════════════════
-# 팔 클래스 (Arm Component)
-# ═══════════════════════════════════════════════════
-
-class Arm:
-    """
-    캐릭터 팔 컴포넌트
-    - 360도 계속 회전하며 총을 들고 있음
-    """
-
-    def __init__(self, side, color, glow_color, weapon_image=None):
-        self.side = side
-        self.color = color
-        self.glow_color = glow_color
-        self.length = ARM_LENGTH
-        self.thickness = ARM_THICKNESS
-        self.hand_radius = ARM_HAND_RADIUS
-        self.weapon_image = weapon_image
-
-        # 360도 회전을 위한 초기 각도 및 속도 설정
-        if side == 'right':
-            self.current_angle = 0
-            self.rotation_speed = 0.08
-        else:
-            self.current_angle = math.pi
-            self.rotation_speed = 0.08
-
-    def update(self):
-        """매 프레임 업데이트: 360도 회전"""
-        self.current_angle += self.rotation_speed
-        if self.current_angle > math.pi * 2:
-            self.current_angle -= math.pi * 2
-        elif self.current_angle < 0:
-            self.current_angle += math.pi * 2
-
-    def get_shoulder_pos(self, cx, cy, char_size):
-        """어깨 위치 계산 (캐릭터 중심 기준)"""
-        offset_x = char_size * 0.75 * (1 if self.side == 'right' else -1)
-        offset_y = -char_size * 0.05
-        return cx + offset_x, cy + offset_y
-
-    def get_hand_pos(self, cx, cy, char_size):
-        """손 위치 계산 (투사체 발사 지점)"""
-        sx, sy = self.get_shoulder_pos(cx, cy, char_size)
-        hx = sx + math.cos(self.current_angle) * self.length
-        hy = sy + math.sin(self.current_angle) * self.length
-        return hx, hy
-
-    def draw(self, surface, cx, cy, char_size):
-        """팔 및 무기 렌더링"""
-        sx, sy = self.get_shoulder_pos(cx, cy, char_size)
-        hx, hy = self.get_hand_pos(cx, cy, char_size)
-
-        isx, isy = int(sx), int(sy)
-        ihx, ihy = int(hx), int(hy)
-
-        # 팔 글로우
-        pygame.draw.line(surface, self.glow_color,
-                         (isx, isy), (ihx, ihy), self.thickness + 2)
-        # 팔 본체
-        pygame.draw.line(surface, self.color,
-                         (isx, isy), (ihx, ihy), self.thickness)
-        # 어깨 관절
-        pygame.draw.circle(surface, self.color, (isx, isy), self.thickness // 2 + 1)
-        
-        # 무기 렌더링
-        if self.weapon_image:
-            # -math.degrees로 변환하여 회전 적용
-            rot_image = pygame.transform.rotate(self.weapon_image, -math.degrees(self.current_angle))
-            rect = rot_image.get_rect(center=(ihx, ihy))
-            surface.blit(rot_image, rect)
-        else:
-            # 무기 이미지가 없을 경우: 기본 형태의 총 (직사각형)
-            gun_length = 20
-            gun_thickness = 6
-            gun_end_x = ihx + math.cos(self.current_angle) * gun_length
-            gun_end_y = ihy + math.sin(self.current_angle) * gun_length
-            # 총열 글로우
-            pygame.draw.line(surface, self.glow_color, (ihx, ihy), (int(gun_end_x), int(gun_end_y)), gun_thickness + 2)
-            # 총열
-            pygame.draw.line(surface, (150, 150, 150), (ihx, ihy), (int(gun_end_x), int(gun_end_y)), gun_thickness)
-            
-            # 총을 잡은 손 (주먹)
-            pygame.draw.circle(surface, self.glow_color, (ihx, ihy), self.hand_radius)
-            pygame.draw.circle(surface, self.color, (ihx, ihy), self.hand_radius - 1)
-
-
-# ═══════════════════════════════════════════════════
-# 투사체 클래스 (Projectile)
-# ═══════════════════════════════════════════════════
+        surface.blit(text_surf, (tx, ty))
 
 class Projectile:
-    """
-    투사체/스킬 클래스
-    - 발사 시 목표 방향으로 직선 이동
-    - 궤적(trail) 이펙트
-    """
-
-    def __init__(self, x, y, angle, damage, owner, color, glow_color):
+    def __init__(self, x, y, angle, damage, owner, color, glow_color, custom_img=None, is_melee=False, source_arm=None):
         self.x = x
         self.y = y
+        self.angle = angle
         self.damage = damage
         self.owner = owner
         self.color = color
         self.glow_color = glow_color
-        self.size = PROJ_SIZE
-        self.speed = PROJ_SPEED
+        self.custom_img = custom_img
+        
+        self.is_melee = is_melee
+        self.source_arm = source_arm
+        
+        self.size = 6
+        self.speed = 10.5 if not is_melee else 0
         self.alive = True
-
         self.dx = math.cos(angle) * self.speed
         self.dy = math.sin(angle) * self.speed
-
-        # 궤적
+        
         self.trail = []
-        self.trail_max = 8
+        self.lifetime = 2 if is_melee else 9999
+        
+        if self.custom_img:
+            self.rotated_img = pygame.transform.rotate(self.custom_img, -math.degrees(self.angle))
 
     @property
     def rect(self):
-        return pygame.Rect(
-            int(self.x - self.size), int(self.y - self.size),
-            self.size * 2, self.size * 2
-        )
+        sz = self.size if not self.custom_img else self.custom_img.get_width() // 2
+        return pygame.Rect(int(self.x - sz), int(self.y - sz), sz * 2, sz * 2)
 
     def move(self):
-        self.trail.append((self.x, self.y))
-        if len(self.trail) > self.trail_max:
-            self.trail.pop(0)
+        if self.is_melee:
+            self.lifetime -= 1
+            if self.lifetime <= 0:
+                self.alive = False
+            return
+            
+        if not self.custom_img:
+            self.trail.append((self.x, self.y))
+            if len(self.trail) > 8: self.trail.pop(0)
 
         self.x += self.dx
         self.y += self.dy
-
-        if (self.x < -50 or self.x > SCREEN_WIDTH + 50 or
-                self.y < -50 or self.y > SCREEN_HEIGHT + 50):
+        if self.x < -50 or self.x > SCREEN_WIDTH + 50 or self.y < -50 or self.y > SCREEN_HEIGHT + 50:
             self.alive = False
 
     def draw(self, surface):
-        # 궤적
-        for i, (tx, ty) in enumerate(self.trail):
-            ratio = (i + 1) / len(self.trail) if self.trail else 1
-            trail_size = max(1, int(self.size * ratio * 0.6))
-            tc = (
-                int(self.glow_color[0] * ratio * 0.4),
-                int(self.glow_color[1] * ratio * 0.4),
-                int(self.glow_color[2] * ratio * 0.4)
-            )
-            pygame.draw.circle(surface, tc, (int(tx), int(ty)), trail_size)
-
-        # 글로우
-        pygame.draw.circle(surface, self.glow_color,
-                           (int(self.x), int(self.y)), self.size + 3)
-        # 본체
-        pygame.draw.circle(surface, self.color,
-                           (int(self.x), int(self.y)), self.size)
-        # 중심 하이라이트
-        pygame.draw.circle(surface, COLOR_WHITE,
-                           (int(self.x), int(self.y)), max(1, self.size // 2))
+        if self.is_melee: return # 보이지 않는 타격 판정 (무기 자체 렌더링에 의존)
+        if self.custom_img:
+            rect = self.rotated_img.get_rect(center=(int(self.x), int(self.y)))
+            surface.blit(self.rotated_img, rect)
+        else:
+            for i, (tx, ty) in enumerate(self.trail):
+                ratio = (i + 1) / len(self.trail) if self.trail else 1
+                ts = max(1, int(self.size * ratio * 0.6))
+                tc = (int(self.glow_color[0]*ratio*0.4), int(self.glow_color[1]*ratio*0.4), int(self.glow_color[2]*ratio*0.4))
+                pygame.draw.circle(surface, tc, (int(tx), int(ty)), ts)
+            pygame.draw.circle(surface, self.glow_color, (int(self.x), int(self.y)), self.size + 3)
+            pygame.draw.circle(surface, self.color, (int(self.x), int(self.y)), self.size)
+            pygame.draw.circle(surface, COLOR_WHITE, (int(self.x), int(self.y)), max(1, self.size // 2))
 
     def check_collision(self, character):
         if self.owner == character.player_id:
             return False
         return self.rect.colliderect(character.rect)
 
+class Arm:
+    def __init__(self, side, color, glow_color, weapon_image=None):
+        self.side = side
+        self.color = color
+        self.glow_color = glow_color
+        self.length = 24
+        self.thickness = 5
+        self.hand_radius = 5
+        self.weapon_image = weapon_image
 
-# ═══════════════════════════════════════════════════
-# 캐릭터 클래스 (Character)
-# ═══════════════════════════════════════════════════
+        if side == 'right':
+            self.current_angle = 0
+        else:
+            self.current_angle = math.pi
+        self.rotation_speed = 0.08
+
+    def update(self):
+        self.current_angle += self.rotation_speed
+        if self.current_angle > math.pi * 2:
+            self.current_angle -= math.pi * 2
+
+    def get_shoulder_pos(self, cx, cy, char_size):
+        offset_x = char_size * 0.75 * (1 if self.side == 'right' else -1)
+        offset_y = -char_size * 0.05
+        return cx + offset_x, cy + offset_y
+
+    def get_hand_pos(self, cx, cy, char_size):
+        sx, sy = self.get_shoulder_pos(cx, cy, char_size)
+        hx = sx + math.cos(self.current_angle) * self.length
+        hy = sy + math.sin(self.current_angle) * self.length
+        return hx, hy
+
+    def draw(self, surface, cx, cy, char_size):
+        sx, sy = self.get_shoulder_pos(cx, cy, char_size)
+        hx, hy = self.get_hand_pos(cx, cy, char_size)
+        isx, isy = int(sx), int(sy)
+        ihx, ihy = int(hx), int(hy)
+
+        pygame.draw.line(surface, self.glow_color, (isx, isy), (ihx, ihy), self.thickness + 2)
+        pygame.draw.line(surface, self.color, (isx, isy), (ihx, ihy), self.thickness)
+        pygame.draw.circle(surface, self.color, (isx, isy), self.thickness // 2 + 1)
+        
+        if self.weapon_image:
+            rot_image = pygame.transform.rotate(self.weapon_image, -math.degrees(self.current_angle))
+            rect = rot_image.get_rect(center=(ihx, ihy))
+            surface.blit(rot_image, rect)
+        else:
+            gl = 20
+            gt = 6
+            ex = ihx + math.cos(self.current_angle) * gl
+            ey = ihy + math.sin(self.current_angle) * gl
+            pygame.draw.line(surface, self.glow_color, (ihx, ihy), (int(ex), int(ey)), gt + 2)
+            pygame.draw.line(surface, (150, 150, 150), (ihx, ihy), (int(ex), int(ey)), gt)
+            pygame.draw.circle(surface, self.glow_color, (ihx, ihy), self.hand_radius)
+            pygame.draw.circle(surface, self.color, (ihx, ihy), self.hand_radius - 1)
 
 class Character:
-    """
-    캐릭터 클래스
-    - 이미지 자동 로드 및 원형 변환
-    - 팔 컴포넌트 (좌/우)
-    - 대각선 이동 + 벽 바운싱
-    - 자동 투사체 발사
-    """
-
-    def __init__(self, x, y, dx, dy, player_id, name,
-                 color, color_dark, color_glow,
-                 proj_color, proj_glow, hp_color,
-                 arm_color, arm_glow):
-        # 상태
-        self.hp = CHAR_HP
-        self.max_hp = CHAR_HP
-        self.attack_power = CHAR_ATTACK
+    def __init__(self, x, y, dx, dy, player_id, name, conf, colors):
+        self.hp = conf['hp']
+        self.max_hp = conf['hp']
+        self.attack_power = conf['atk']
+        self.speed = conf['speed']
+        self.attack_cooldown = conf['cooldown']
+        self.arms_count = conf['arms'] # 1 or 2
+        self.atk_type = conf.get('atk_type', '원거리 (Ranged)')
+        
+        self.x, self.y = float(x), float(y)
+        self.dx, self.dy = dx * (self.speed/4.5), dy * (self.speed/4.5) # scaling base speed
+        self.size = 32
         self.alive = True
-
-        # 위치 / 이동
-        self.x = float(x)
-        self.y = float(y)
-        self.dx = dx
-        self.dy = dy
-        self.speed = CHAR_SPEED
-        self.size = CHAR_SIZE
-
-        # 전투
-        self.attack_cooldown = ATTACK_COOLDOWN
         self.last_attack_time = 0
-
-        # 식별
         self.player_id = player_id
         self.name = name
 
-        # 색상
-        self.color = color
-        self.color_dark = color_dark
-        self.color_glow = color_glow
-        self.proj_color = proj_color
-        self.proj_glow = proj_glow
-        self.hp_color = hp_color
+        self.color = colors['color']
+        self.color_dark = colors['dark']
+        self.color_glow = colors['glow']
+        self.proj_color = colors['proj']
+        self.proj_glow = colors['proj_glow']
+        self.hp_color = colors['hp']
 
-        # 애니메이션
         self.hit_flash = 0
         self.pulse_timer = 0
-        self.tilt_angle = 0  # 기울기 (이동 방향)
+        self.tilt_angle = 0
 
-        # ─── 이미지 로드 ───
-        image_path = find_character_image(player_id)
-        diameter = self.size * 2
-        sprite = load_character_image(image_path, diameter)
-
-        if sprite:
-            self.sprite_right = sprite
-            self.sprite_left = pygame.transform.flip(sprite, True, False)
+        # Load Custom Images
+        diam = self.size * 2
+        self.sprite_right = load_image('characters', conf['char_img'], diam, circular=True)
+        if self.sprite_right:
+            self.sprite_left = pygame.transform.flip(self.sprite_right, True, False)
             self.has_sprite = True
-            print(f"[OK] Player {player_id} 이미지 로드 완료: {os.path.basename(image_path)}")
+            self.flash_overlay = pygame.Surface((diam, diam), pygame.SRCALPHA)
+            pygame.draw.circle(self.flash_overlay, (255, 255, 255, 160), (diam//2, diam//2), diam//2)
         else:
-            self.sprite_right = None
-            self.sprite_left = None
             self.has_sprite = False
-            print(f"[INFO] Player {player_id} 이미지 없음 → 기본 다이아몬드 형태 사용")
 
-        # 피격 시 흰색 오버레이 (스프라이트용)
-        if self.has_sprite:
-            self.flash_overlay = pygame.Surface((diameter, diameter), pygame.SRCALPHA)
-            pygame.draw.circle(
-                self.flash_overlay, (255, 255, 255, 160),
-                (diameter // 2, diameter // 2), diameter // 2
-            )
+        weapon_img = load_image('weapons', conf['weapon_img'], int(self.size * 1.5))
+        self.proj_img = load_image('projectiles', conf['proj_img'], self.size)
+        self.hit_effect_img = load_image('hit_effects', conf['effect_img'], self.size * 2)
 
-        # ─── 무기 이미지 로드 ───
-        weapon_path = find_weapon_image(player_id)
-        weapon_sprite = load_weapon_image(weapon_path, int(self.size * 1.5))
+        # Arms
+        self.arms = []
+        if self.arms_count >= 1:
+            self.arms.append(Arm('right', colors['arm'], colors['arm_glow'], weapon_img))
+        if self.arms_count == 2:
+            self.arms.append(Arm('left', colors['arm'], colors['arm_glow'], weapon_img))
 
-        if weapon_sprite:
-            print(f"[OK] Player {player_id} 무기 이미지 로드 완료: {os.path.basename(weapon_path)}")
-        else:
-            print(f"[INFO] Player {player_id} 무기 이미지 없음 → 기본 총기 형태 사용")
-
-        # ─── 팔 컴포넌트 생성 ───
-        self.left_arm = Arm('left', arm_color, arm_glow, weapon_sprite)
-        self.right_arm = Arm('right', arm_color, arm_glow, weapon_sprite)
-
-        # 그림자 서피스 (캐시)
-        shadow_w = int(self.size * 1.8)
-        shadow_h = int(self.size * 0.5)
-        self.shadow_surface = pygame.Surface((shadow_w, shadow_h), pygame.SRCALPHA)
-        pygame.draw.ellipse(
-            self.shadow_surface, (0, 0, 0, 35),
-            self.shadow_surface.get_rect()
-        )
+        sw, sh = int(self.size * 1.8), int(self.size * 0.5)
+        self.shadow = pygame.Surface((sw, sh), pygame.SRCALPHA)
+        pygame.draw.ellipse(self.shadow, (0, 0, 0, 35), self.shadow.get_rect())
 
     @property
     def rect(self):
-        return pygame.Rect(
-            int(self.x - self.size), int(self.y - self.size),
-            self.size * 2, self.size * 2
-        )
+        return pygame.Rect(int(self.x - self.size), int(self.y - self.size), self.size * 2, self.size * 2)
 
-    def move(self, screen_width, screen_height):
-        if not self.alive:
-            return
-
+    def move(self, sx, sy):
+        if not self.alive: return
         self.x += self.dx
         self.y += self.dy
 
-        # 벽 바운싱
-        if self.x - self.size <= 0:
-            self.x = self.size
-            self.dx *= -1
-        elif self.x + self.size >= screen_width:
-            self.x = screen_width - self.size
-            self.dx *= -1
+        if self.x - self.size <= 0: self.x, self.dx = self.size, -self.dx
+        elif self.x + self.size >= sx: self.x, self.dx = sx - self.size, -self.dx
 
-        if self.y - self.size <= 0:
-            self.y = self.size
-            self.dy *= -1
-        elif self.y + self.size >= screen_height:
-            self.y = screen_height - self.size
-            self.dy *= -1
+        if self.y - self.size <= 0: self.y, self.dy = self.size, -self.dy
+        elif self.y + self.size >= sy: self.y, self.dy = sy - self.size, -self.dy
 
-        # 이동 방향에 따른 기울기
         target_tilt = self.dx * 1.5
         self.tilt_angle += (target_tilt - self.tilt_angle) * 0.1
-
         self.pulse_timer += 0.06
-        if self.hit_flash > 0:
-            self.hit_flash -= 1
+        if self.hit_flash > 0: self.hit_flash -= 1
 
-        # 팔 업데이트
-        self.left_arm.update()
-        self.right_arm.update()
+        for a in self.arms: a.update()
 
     def fire_projectile(self, current_time):
-        if not self.alive:
+        if not self.alive or (current_time - self.last_attack_time < self.attack_cooldown):
             return []
-        if current_time - self.last_attack_time < self.attack_cooldown:
-            return []
-
         self.last_attack_time = current_time
         projs = []
-        launch_offset = 15
-
-        # 왼쪽 팔 투사체 (현재 팔이 바라보는 각도로 발사)
-        l_hx, l_hy = self.left_arm.get_hand_pos(self.x, self.y, self.size)
-        l_angle = self.left_arm.current_angle
-        l_lx = l_hx + math.cos(l_angle) * launch_offset
-        l_ly = l_hy + math.sin(l_angle) * launch_offset
-        projs.append(Projectile(
-            x=l_lx, y=l_ly, angle=l_angle,
-            damage=self.attack_power,
-            owner=self.player_id,
-            color=self.proj_color,
-            glow_color=self.proj_glow
-        ))
-
-        # 오른쪽 팔 투사체
-        r_hx, r_hy = self.right_arm.get_hand_pos(self.x, self.y, self.size)
-        r_angle = self.right_arm.current_angle
-        r_lx = r_hx + math.cos(r_angle) * launch_offset
-        r_ly = r_hy + math.sin(r_angle) * launch_offset
-        projs.append(Projectile(
-            x=r_lx, y=r_ly, angle=r_angle,
-            damage=self.attack_power,
-            owner=self.player_id,
-            color=self.proj_color,
-            glow_color=self.proj_glow
-        ))
-
+        offset = 15
+        
+        for a in self.arms:
+            hx, hy = a.get_hand_pos(self.x, self.y, self.size)
+            lx = hx + math.cos(a.current_angle) * offset
+            ly = hy + math.sin(a.current_angle) * offset
+            is_melee = ('근거리' in self.atk_type)
+            projs.append(Projectile(lx, ly, a.current_angle, self.attack_power, self.player_id,
+                                    self.proj_color, self.proj_glow, self.proj_img, is_melee=is_melee, source_arm=a))
         return projs
 
     def take_damage(self, damage):
@@ -689,230 +441,355 @@ class Character:
             self.alive = False
 
     def draw(self, surface):
-        if not self.alive:
-            return
-
+        if not self.alive: return
         cx, cy = int(self.x), int(self.y)
 
-        # ─── 그림자 ───
-        sw = self.shadow_surface.get_width()
-        sh = self.shadow_surface.get_height()
-        surface.blit(self.shadow_surface,
-                     (cx - sw // 2, cy + self.size - sh // 4))
+        surface.blit(self.shadow, (cx - self.shadow.get_width()//2, cy + self.size - self.shadow.get_height()//4))
 
-        # ─── 뒤쪽 팔 (dx 기준으로 뒤에 있는 팔) ───
-        if self.dx >= 0:
-            self.left_arm.draw(surface, self.x, self.y, self.size)
-        else:
-            self.right_arm.draw(surface, self.x, self.y, self.size)
+        # 뒤쪽 팔 (이동방향 기준 뒤쪽)
+        for a in self.arms:
+            if (self.dx >= 0 and a.side == 'left') or (self.dx < 0 and a.side == 'right'):
+                a.draw(surface, self.x, self.y, self.size)
 
-        # ─── 본체 렌더링 ───
-        # 글로우 (펄스)
-        pulse = math.sin(self.pulse_timer) * 0.3 + 0.7
-        glow_size = int(self.size + 6 * pulse)
-        glow_color = (
-            int(self.color_glow[0] * 0.25 * pulse),
-            int(self.color_glow[1] * 0.25 * pulse),
-            int(self.color_glow[2] * 0.25 * pulse)
-        )
-        pygame.draw.circle(surface, glow_color, (cx, cy), glow_size)
+        pulse = math.sin(self.pulse_timer)*0.3 + 0.7
+        gs = int(self.size + 6*pulse)
+        gc = (int(self.color_glow[0]*0.25*pulse), int(self.color_glow[1]*0.25*pulse), int(self.color_glow[2]*0.25*pulse))
+        pygame.draw.circle(surface, gc, (cx, cy), gs)
 
         if self.has_sprite:
-            # ─── 스프라이트 렌더링 ───
             sprite = self.sprite_left if self.dx < 0 else self.sprite_right
-            diameter = self.size * 2
-
-            # 기울기 적용
             if abs(self.tilt_angle) > 0.3:
-                rotated = pygame.transform.rotate(sprite, -self.tilt_angle)
-                rr = rotated.get_rect(center=(cx, cy))
-                surface.blit(rotated, rr)
+                r_img = pygame.transform.rotate(sprite, -self.tilt_angle)
+                surface.blit(r_img, r_img.get_rect(center=(cx, cy)))
             else:
                 surface.blit(sprite, (cx - self.size, cy - self.size))
-
-            # 피격 플래시
             if self.hit_flash > 0:
                 surface.blit(self.flash_overlay, (cx - self.size, cy - self.size))
-
-            # 테두리 링
-            border_color = COLOR_WHITE if self.hit_flash > 0 else self.color_glow
-            pygame.draw.circle(surface, border_color, (cx, cy), self.size, 2)
-
+            pygame.draw.circle(surface, COLOR_WHITE if self.hit_flash>0 else self.color_glow, (cx, cy), self.size, 2)
         else:
-            # ─── 기본 다이아몬드 형태 ───
-            draw_color = COLOR_WHITE if self.hit_flash > 0 else self.color
-            points = [
-                (cx, cy - self.size),
-                (cx + self.size, cy),
-                (cx, cy + self.size),
-                (cx - self.size, cy),
-            ]
-            pygame.draw.polygon(surface, draw_color, points)
-            inner = self.size * 0.55
-            inner_pts = [
-                (cx, cy - inner),
-                (cx + inner, cy),
-                (cx, cy + inner),
-                (cx - inner, cy),
-            ]
+            bc = COLOR_WHITE if self.hit_flash > 0 else self.color
+            pts = [(cx, cy - self.size), (cx + self.size, cy), (cx, cy + self.size), (cx - self.size, cy)]
+            inner_pts = [(cx, cy - self.size*0.55), (cx + self.size*0.55, cy), (cx, cy + self.size*0.55), (cx - self.size*0.55, cy)]
+            pygame.draw.polygon(surface, bc, pts)
             pygame.draw.polygon(surface, self.color_dark, inner_pts)
-            pygame.draw.polygon(surface, self.color_glow, points, 2)
+            pygame.draw.polygon(surface, self.color_glow, pts, 2)
 
-        # ─── 앞쪽 팔 ───
-        if self.dx >= 0:
-            self.right_arm.draw(surface, self.x, self.y, self.size)
-        else:
-            self.left_arm.draw(surface, self.x, self.y, self.size)
+        # 앞쪽 팔
+        for a in self.arms:
+            if (self.dx >= 0 and a.side == 'right') or (self.dx < 0 and a.side == 'left'):
+                a.draw(surface, self.x, self.y, self.size)
 
-        # ─── 체력바 ───
-        hp_bar_w = 54
-        hp_bar_h = 6
-        hp_x = cx - hp_bar_w // 2
-        hp_y = cy - self.size - 18
-
-        pygame.draw.rect(surface, COLOR_HP_BG,
-                         (hp_x - 1, hp_y - 1, hp_bar_w + 2, hp_bar_h + 2),
-                         border_radius=3)
-        hp_ratio = self.hp / self.max_hp
-        cur_w = int(hp_bar_w * hp_ratio)
-        if cur_w > 0:
-            hpc = self.hp_color if hp_ratio >= 0.3 else COLOR_RED
-            pygame.draw.rect(surface, hpc,
-                             (hp_x, hp_y, cur_w, hp_bar_h),
-                             border_radius=2)
-        pygame.draw.rect(surface, COLOR_HP_BORDER,
-                         (hp_x - 1, hp_y - 1, hp_bar_w + 2, hp_bar_h + 2),
-                         width=1, border_radius=3)
-
-        # ─── 이름 ───
-        font_small = pygame.font.SysFont("malgungothic", 12)
-        name_surf = font_small.render(self.name, True, self.color_glow)
-        surface.blit(name_surf,
-                     (cx - name_surf.get_width() // 2, hp_y - 16))
-
+        # 체력바
+        bw, bh = 54, 6
+        hx, hy = cx - bw//2, cy - self.size - 18
+        pygame.draw.rect(surface, COLOR_HP_BG, (hx-1, hy-1, bw+2, bh+2), border_radius=3)
+        hr = self.hp / self.max_hp
+        cw = int(bw * hr)
+        if cw > 0:
+            c = self.hp_color if hr >= 0.3 else COLOR_RED
+            pygame.draw.rect(surface, c, (hx, hy, cw, bh), border_radius=2)
+        pygame.draw.rect(surface, COLOR_HP_BORDER, (hx-1, hy-1, bw+2, bh+2), width=1, border_radius=3)
 
 # ═══════════════════════════════════════════════════
-# 렌더링 함수
+# UI 컴포넌트
 # ═══════════════════════════════════════════════════
+class Button:
+    def __init__(self, x, y, w, h, text, font, color, hover_color):
+        self.rect = pygame.Rect(x, y, w, h)
+        self.text = text
+        self.font = font
+        self.color = color
+        self.hover_color = hover_color
+        self.is_hovered = False
 
-def draw_background(surface):
-    """격자 배경"""
-    surface.fill(COLOR_BG)
-    grid_spacing = 50
-    for x in range(0, SCREEN_WIDTH, grid_spacing):
-        pygame.draw.line(surface, COLOR_BG_GRID, (x, 0), (x, SCREEN_HEIGHT))
-    for y in range(0, SCREEN_HEIGHT, grid_spacing):
-        pygame.draw.line(surface, COLOR_BG_GRID, (0, y), (SCREEN_WIDTH, y))
+    def draw(self, surface):
+        c = self.hover_color if self.is_hovered else self.color
+        pygame.draw.rect(surface, c, self.rect, border_radius=5)
+        pygame.draw.rect(surface, COLOR_WHITE, self.rect, width=2, border_radius=5)
+        surf = self.font.render(self.text, True, COLOR_WHITE)
+        surface.blit(surf, (self.rect.centerx - surf.get_width()//2, self.rect.centery - surf.get_height()//2))
 
+    def check_hover(self, pos):
+        self.is_hovered = self.rect.collidepoint(pos)
+        return self.is_hovered
 
-def draw_hud(surface, player1, player2, font):
-    """상단 HUD"""
-    hud_y = 15
-    bar_w = 300
-    bar_h = 22
+class Picker:
+    def __init__(self, x, y, w, label, font, items, current_idx=0):
+        self.rect = pygame.Rect(x, y, w, 30)
+        self.label = label
+        self.font = font
+        self.items = items
+        self.idx = current_idx if current_idx < len(self.items) else 0
+        self.btn_l = pygame.Rect(x + w//2, y, 30, 30)
+        self.btn_r = pygame.Rect(x + w - 30, y, 30, 30)
 
-    # Player 1 (왼쪽)
-    p1_name = font.render(player1.name, True, P1_COLOR_GLOW)
-    surface.blit(p1_name, (20, hud_y - 2))
+    def draw(self, surface):
+        ls = self.font.render(self.label, True, COLOR_WHITE)
+        surface.blit(ls, (self.rect.x, self.rect.y + 5))
+        
+        pygame.draw.rect(surface, (60,60,80), self.btn_l, border_radius=3)
+        pygame.draw.rect(surface, (60,60,80), self.btn_r, border_radius=3)
+        
+        l_arr = self.font.render("<", True, COLOR_WHITE)
+        r_arr = self.font.render(">", True, COLOR_WHITE)
+        surface.blit(l_arr, (self.btn_l.centerx - l_arr.get_width()//2, self.btn_l.centery - l_arr.get_height()//2))
+        surface.blit(r_arr, (self.btn_r.centerx - r_arr.get_width()//2, self.btn_r.centery - r_arr.get_height()//2))
+        
+        val_str = str(self.items[self.idx])
+        
+        # 파일명일 경우 너무 길면 자르기
+        if len(val_str) > 12: val_str = val_str[:12] + "..."
+        
+        vs = self.font.render(val_str, True, COLOR_YELLOW)
+        cx = (self.btn_l.right + self.btn_r.left) // 2
+        surface.blit(vs, (cx - vs.get_width()//2, self.rect.y + 5))
 
-    p1_bx, p1_by = 20, hud_y + 26
-    pygame.draw.rect(surface, COLOR_HP_BG,
-                     (p1_bx, p1_by, bar_w, bar_h), border_radius=4)
-    p1_r = player1.hp / player1.max_hp
-    p1_w = int(bar_w * p1_r)
-    if p1_w > 0:
-        c = COLOR_HP_RED if p1_r >= 0.3 else COLOR_RED
-        pygame.draw.rect(surface, c, (p1_bx, p1_by, p1_w, bar_h), border_radius=4)
-    pygame.draw.rect(surface, COLOR_HP_BORDER,
-                     (p1_bx, p1_by, bar_w, bar_h), width=2, border_radius=4)
-    ht1 = font.render(f"{player1.hp}/{player1.max_hp}", True, COLOR_WHITE)
-    surface.blit(ht1, (p1_bx + bar_w // 2 - ht1.get_width() // 2, p1_by + 2))
+    def handle_click(self, pos):
+        if self.btn_l.collidepoint(pos) and len(self.items) > 0:
+            self.idx = (self.idx - 1) % len(self.items)
+            return True
+        elif self.btn_r.collidepoint(pos) and len(self.items) > 0:
+            self.idx = (self.idx + 1) % len(self.items)
+            return True
+        return False
+    
+    def get_val(self):
+        return self.items[self.idx]
 
-    # Player 2 (오른쪽)
-    p2_bx = SCREEN_WIDTH - bar_w - 20
-    p2_name = font.render(player2.name, True, P2_COLOR_GLOW)
-    surface.blit(p2_name, (SCREEN_WIDTH - 20 - p2_name.get_width(), hud_y - 2))
+class NumberInput:
+    def __init__(self, x, y, w, label, font, initial_val):
+        self.rect = pygame.Rect(x, y, w, 30)
+        self.label = label
+        self.font = font
+        self.input_rect = pygame.Rect(x + w//2, y, w//2, 30)
+        self.val = initial_val
+        self.text = str(initial_val)
+        self.active = False
 
-    pygame.draw.rect(surface, COLOR_HP_BG,
-                     (p2_bx, p1_by, bar_w, bar_h), border_radius=4)
-    p2_r = player2.hp / player2.max_hp
-    p2_w = int(bar_w * p2_r)
-    if p2_w > 0:
-        c = COLOR_HP_BLUE if p2_r >= 0.3 else COLOR_RED
-        pygame.draw.rect(surface, c,
-                         (p2_bx + bar_w - p2_w, p1_by, p2_w, bar_h),
-                         border_radius=4)
-    pygame.draw.rect(surface, COLOR_HP_BORDER,
-                     (p2_bx, p1_by, bar_w, bar_h), width=2, border_radius=4)
-    ht2 = font.render(f"{player2.hp}/{player2.max_hp}", True, COLOR_WHITE)
-    surface.blit(ht2, (p2_bx + bar_w // 2 - ht2.get_width() // 2, p1_by + 2))
+    def draw(self, surface):
+        ls = self.font.render(self.label, True, COLOR_WHITE)
+        surface.blit(ls, (self.rect.x, self.rect.y + 5))
+        
+        color = (100, 100, 130) if self.active else (60, 60, 80)
+        pygame.draw.rect(surface, color, self.input_rect, border_radius=3)
+        pygame.draw.rect(surface, COLOR_WHITE if self.active else (100, 100, 120), self.input_rect, width=2, border_radius=3)
+        
+        display_text = self.text
+        if self.active and pygame.time.get_ticks() % 1000 < 500:
+            display_text += "|"
+            
+        ts = self.font.render(display_text, True, COLOR_YELLOW)
+        surface.blit(ts, (self.input_rect.x + 10, self.input_rect.y + 5))
 
-    # VS
-    vs_font = pygame.font.SysFont("malgungothic", 28, bold=True)
-    vs_text = vs_font.render("VS", True, COLOR_YELLOW)
-    surface.blit(vs_text, (SCREEN_WIDTH // 2 - vs_text.get_width() // 2, hud_y + 10))
+    def handle_event(self, event):
+        if event.type == pygame.MOUSEBUTTONDOWN:
+            if self.input_rect.collidepoint(event.pos):
+                self.active = True
+            else:
+                self.active = False
+        elif event.type == pygame.KEYDOWN and self.active:
+            if event.key == pygame.K_BACKSPACE:
+                self.text = self.text[:-1]
+            elif event.unicode.isdigit() or event.unicode == '.':
+                if event.unicode == '.' and '.' in self.text:
+                    return
+                self.text += event.unicode
+            
+            try:
+                if self.text and self.text != '.':
+                    self.val = float(self.text) if '.' in self.text else int(self.text)
+            except ValueError:
+                pass
 
+    def get_val(self):
+        try:
+            return float(self.text) if '.' in self.text else int(self.text)
+        except ValueError:
+            return self.val
 
-def draw_game_over(surface, winner_name, winner_color):
-    """승리 화면"""
-    overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
-    overlay.set_alpha(150)
-    overlay.fill(COLOR_BLACK)
-    surface.blit(overlay, (0, 0))
-
-    font_large = pygame.font.SysFont("malgungothic", 56, bold=True)
-    font_sub = pygame.font.SysFont("malgungothic", 24)
-
-    win_text = font_large.render(f"🏆 {winner_name} 승리!", True, winner_color)
-    surface.blit(win_text,
-                 (SCREEN_WIDTH // 2 - win_text.get_width() // 2,
-                  SCREEN_HEIGHT // 2 - 60))
-
-    sub_text = font_sub.render("ESC: 종료  |  R: 재시작", True, COLOR_WHITE)
-    surface.blit(sub_text,
-                 (SCREEN_WIDTH // 2 - sub_text.get_width() // 2,
-                  SCREEN_HEIGHT // 2 + 20))
-
+def create_number_sequence(start, end, step):
+    if isinstance(step, float):
+        res = []
+        c = start
+        while c <= end:
+            res.append(round(c, 1))
+            c += step
+        return res
+    return list(range(start, end + step, step))
 
 # ═══════════════════════════════════════════════════
-# 메인
+# State: Main Menu
 # ═══════════════════════════════════════════════════
-
-def create_players():
-    """플레이어 생성"""
-    p1 = Character(
-        x=150, y=200,
-        dx=CHAR_SPEED, dy=CHAR_SPEED,
-        player_id=1, name="Player 1",
-        color=P1_COLOR, color_dark=P1_COLOR_DARK, color_glow=P1_COLOR_GLOW,
-        proj_color=P1_PROJ_COLOR, proj_glow=P1_PROJ_GLOW,
-        hp_color=COLOR_HP_RED,
-        arm_color=P1_ARM_COLOR, arm_glow=P1_ARM_GLOW
-    )
-    p2 = Character(
-        x=SCREEN_WIDTH - 150, y=SCREEN_HEIGHT - 200,
-        dx=-CHAR_SPEED, dy=-CHAR_SPEED,
-        player_id=2, name="Player 2",
-        color=P2_COLOR, color_dark=P2_COLOR_DARK, color_glow=P2_COLOR_GLOW,
-        proj_color=P2_PROJ_COLOR, proj_glow=P2_PROJ_GLOW,
-        hp_color=COLOR_HP_BLUE,
-        arm_color=P2_ARM_COLOR, arm_glow=P2_ARM_GLOW
-    )
-    return p1, p2
-
-
-def main():
-    pygame.init()
-    screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
-    pygame.display.set_caption("⚔️ 2D 자동 전투 시뮬레이터")
+def main_menu(screen, font, large_font):
     clock = pygame.time.Clock()
-    font_hud = pygame.font.SysFont("malgungothic", 16, bold=True)
+    
+    def get_opts(cat): return get_files_in_dir(DIRS[cat], SOUND_EXTS if 'sound' in cat else IMAGE_EXTS)
+    
+    hp_opts = create_number_sequence(50, 500, 10)
+    atk_opts = create_number_sequence(1, 50, 1)
+    spd_opts = create_number_sequence(2.0, 10.0, 0.5)
+    cd_opts = create_number_sequence(50, 1000, 10)
+    arm_opts = [1, 2]
+    type_opts = ['원거리 (Ranged)', '근거리 (Melee)']
+    
+    # State Dictionaries
+    p1_state = {
+        'char': get_opts('characters'), 'weap': get_opts('weapons'),
+        'proj': get_opts('projectiles'), 'eff': get_opts('hit_effects'), 'snd': get_opts('hit_sounds')
+    }
+    p2_state = {k: v.copy() for k, v in p1_state.items()}
+    
+    # Setup Pickers Player 1
+    p1_pickers = {
+        'char': Picker(50, 120, 350, "캐릭터 이미지", font, p1_state['char']),
+        'weap': Picker(50, 160, 350, "무기 이미지", font, p1_state['weap']),
+        'proj': Picker(50, 200, 350, "투사체 이미지", font, p1_state['proj']),
+        'eff': Picker(50, 240, 350, "피격 이펙트", font, p1_state['eff']),
+        'snd': Picker(50, 280, 350, "피격 사운드", font, p1_state['snd']),
+        'arms': Picker(50, 320, 350, "무기 장착 (손 갯수)", font, arm_opts, 1), # 2 arms idx = 1
+        'type': Picker(50, 360, 350, "전투 타입", font, type_opts, 0),
+        'hp': NumberInput(50, 400, 350, "체력 (HP)", font, 100),
+        'atk': NumberInput(50, 440, 350, "공격력", font, 10),
+        'speed': NumberInput(50, 480, 350, "이동 속도", font, 4.5),
+        'cd': NumberInput(50, 520, 350, "공격 쿨다운", font, 180)
+    }
+    
+    # Setup Pickers Player 2
+    p2_pickers = {
+        'char': Picker(550, 120, 350, "캐릭터 이미지", font, p2_state['char']),
+        'weap': Picker(550, 160, 350, "무기 이미지", font, p2_state['weap']),
+        'proj': Picker(550, 200, 350, "투사체 이미지", font, p2_state['proj']),
+        'eff': Picker(550, 240, 350, "피격 이펙트", font, p2_state['eff']),
+        'snd': Picker(550, 280, 350, "피격 사운드", font, p2_state['snd']),
+        'arms': Picker(550, 320, 350, "무기 장착 (손 갯수)", font, arm_opts, 1),
+        'type': Picker(550, 360, 350, "전투 타입", font, type_opts, 0),
+        'hp': NumberInput(550, 400, 350, "체력 (HP)", font, 100),
+        'atk': NumberInput(550, 440, 350, "공격력", font, 10),
+        'speed': NumberInput(550, 480, 350, "이동 속도", font, 4.5),
+        'cd': NumberInput(550, 520, 350, "공격 쿨다운", font, 180)
+    }
 
-    # 사운드 매니저
-    sound = SoundManager()
+    start_btn = Button(SCREEN_WIDTH//2 - 100, 580, 200, 50, "🚀 BATTLE START", large_font, (40, 150, 40), (60, 200, 60))
+    
+    # Upload Buttons
+    up_btns = [
+        Button(410, 120, 60, 28, "업로드", font, (100, 100, 150), (130, 130, 200)),
+        Button(410, 160, 60, 28, "업로드", font, (100, 100, 150), (130, 130, 200)),
+        Button(410, 200, 60, 28, "업로드", font, (100, 100, 150), (130, 130, 200)),
+        Button(410, 240, 60, 28, "업로드", font, (100, 100, 150), (130, 130, 200)),
+        Button(410, 280, 60, 28, "업로드", font, (100, 100, 150), (130, 130, 200)),
+    ]
+    up_cats = ['characters', 'weapons', 'projectiles', 'hit_effects', 'hit_sounds']
 
-    # 게임 오브젝트
-    player1, player2 = create_players()
+    def refresh_lists():
+        for i, cat in enumerate(up_cats):
+            new_list = get_opts(cat)
+            
+            # Maintain index if possible
+            p1_val = p1_pickers[cat[:4]].get_val()
+            p2_val = p2_pickers[cat[:4]].get_val()
+
+            p1_pickers[cat[:4]].items = new_list
+            p2_pickers[cat[:4]].items = new_list
+
+            if p1_val in new_list: p1_pickers[cat[:4]].idx = new_list.index(p1_val)
+            else: p1_pickers[cat[:4]].idx = 0
+            
+            if p2_val in new_list: p2_pickers[cat[:4]].idx = new_list.index(p2_val)
+            else: p2_pickers[cat[:4]].idx = 0
+
+    while True:
+        pos = pygame.mouse.get_pos()
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                pygame.quit()
+                sys.exit()
+                
+            for k in ['hp', 'atk', 'speed', 'cd']:
+                p1_pickers[k].handle_event(event)
+                p2_pickers[k].handle_event(event)
+                
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                if event.button == 1: # Left click
+                    if start_btn.is_hovered:
+                        return extract_config(p1_pickers), extract_config(p2_pickers)
+                    
+                    for k in ['char', 'weap', 'proj', 'eff', 'snd', 'arms', 'type']:
+                        p1_pickers[k].handle_click(pos)
+                        p2_pickers[k].handle_click(pos)
+                    
+                    for i, b in enumerate(up_btns):
+                        if b.is_hovered:
+                            uploaded = upload_file(up_cats[i])
+                            if uploaded:
+                                refresh_lists()
+
+        # Update hovers
+        start_btn.check_hover(pos)
+        for b in up_btns: b.check_hover(pos)
+
+        # Draw
+        screen.fill((20, 20, 30))
+        
+        title = large_font.render("⚔️ 2D Auto Battle Simulator Custom UI ⚔️", True, COLOR_YELLOW)
+        screen.blit(title, (SCREEN_WIDTH//2 - title.get_width()//2, 30))
+        
+        p1t = large_font.render("Player 1 (RED) Configuration", True, P1_COLOR_GLOW)
+        screen.blit(p1t, (50, 80))
+        
+        p2t = large_font.render("Player 2 (BLUE) Configuration", True, P2_COLOR_GLOW)
+        screen.blit(p2t, (550, 80))
+
+        for p in p1_pickers.values(): p.draw(screen)
+        for p in p2_pickers.values(): p.draw(screen)
+        for b in up_btns: b.draw(screen)
+
+        start_btn.draw(screen)
+
+        pygame.display.flip()
+        clock.tick(30)
+
+def extract_config(pickers):
+    return {
+        'char_img': pickers['char'].get_val(),
+        'weapon_img': pickers['weap'].get_val(),
+        'proj_img': pickers['proj'].get_val(),
+        'effect_img': pickers['eff'].get_val(),
+        'sound': pickers['snd'].get_val(),
+        'arms': pickers['arms'].get_val(),
+        'atk_type': pickers['type'].get_val(),
+        'hp': pickers['hp'].get_val(),
+        'atk': pickers['atk'].get_val(),
+        'speed': pickers['speed'].get_val(),
+        'cooldown': pickers['cd'].get_val()
+    }
+
+# ═══════════════════════════════════════════════════
+# State: Battle
+# ═══════════════════════════════════════════════════
+def draw_background(surface):
+    surface.fill(COLOR_BG)
+    for x in range(0, SCREEN_WIDTH, 50): pygame.draw.line(surface, COLOR_BG_GRID, (x, 0), (x, SCREEN_HEIGHT))
+    for y in range(0, SCREEN_HEIGHT, 50): pygame.draw.line(surface, COLOR_BG_GRID, (0, y), (SCREEN_WIDTH, y))
+
+def run_battle(screen, c1, c2, font_hud):
+    clock = pygame.time.Clock()
+    font_dmg = pygame.font.SysFont("malgungothic", 20, bold=True)
+    
+    snd1 = load_sound('sounds', 'attack1.wav') or load_sound('sounds', 'attack1.ogg')
+    snd2 = load_sound('sounds', 'attack2.wav') or load_sound('sounds', 'attack2.ogg')
+    hit_snd_global = load_sound('sounds', 'hit.wav') or load_sound('sounds', 'hit.ogg')
+    vic_snd = load_sound('sounds', 'victory.wav') or load_sound('sounds', 'victory.ogg')
+
+    p1_hit_snd = load_sound('hit_sounds', c1['sound'])
+    p2_hit_snd = load_sound('hit_sounds', c2['sound'])
+
+    col1 = {'color':P1_COLOR, 'dark':P1_COLOR_DARK, 'glow':P1_COLOR_GLOW, 'proj':P1_PROJ_COLOR, 'proj_glow':P1_PROJ_GLOW, 'hp':COLOR_HP_RED, 'arm':P1_ARM_COLOR, 'arm_glow':P1_ARM_GLOW}
+    col2 = {'color':P2_COLOR, 'dark':P2_COLOR_DARK, 'glow':P2_COLOR_GLOW, 'proj':P2_PROJ_COLOR, 'proj_glow':P2_PROJ_GLOW, 'hp':COLOR_HP_BLUE, 'arm':P2_ARM_COLOR, 'arm_glow':P2_ARM_GLOW}
+
+    player1 = Character(150, 200, 1, 1, 1, "Player 1", c1, col1)
+    player2 = Character(SCREEN_WIDTH-150, SCREEN_HEIGHT-200, -1, -1, 2, "Player 2", c2, col2)
+
     projectiles = []
     particles = []
     damage_texts = []
@@ -920,131 +797,177 @@ def main():
     winner_name = ""
     winner_color = COLOR_WHITE
 
-    print("\n============================================")
-    print("  2D Auto Battle Simulator START!")
-    print("  - R: Restart  |  ESC: Quit")
-    print("  - Character images: characters/ folder")
-    print("    (player1.png, player2.png)")
-    print("  - Weapon images: weapons/ folder")
-    print("    (weapon1.png, weapon2.png)")
-    print("  - Sounds: sounds/ folder")
-    print("    (attack1.wav, attack2.wav, hit.wav, victory.wav)")
-    print("============================================\n")
-
-    os.makedirs(WEAPONS_DIR, exist_ok=True)
-
     running = True
     while running:
         current_time = pygame.time.get_ticks()
-
-        # ═══ 이벤트 ═══
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
-                running = False
+                pygame.quit(); sys.exit()
             elif event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_ESCAPE:
-                    running = False
-                elif event.key == pygame.K_r:
-                    player1, player2 = create_players()
-                    projectiles.clear()
-                    particles.clear()
-                    damage_texts.clear()
-                    game_over = False
-                    winner_name = ""
+                if event.key == pygame.K_ESCAPE: running = False
 
         if not game_over:
-            # ═══ 업데이트 ═══
             player1.move(SCREEN_WIDTH, SCREEN_HEIGHT)
             player2.move(SCREEN_WIDTH, SCREEN_HEIGHT)
 
-            # 투사체 발사
+            # Character Collision Processing (Elastic Physics)
+            dx = player1.x - player2.x
+            dy = player1.y - player2.y
+            dist = math.hypot(dx, dy)
+            min_dist = player1.size + player2.size
+
+            if dist < min_dist and dist != 0:
+                nx = dx / dist
+                ny = dy / dist
+                overlap = min_dist - dist
+
+                # Mass weighting by Max HP
+                m1 = player1.max_hp
+                m2 = player2.max_hp
+                total_m = m1 + m2
+
+                # Position separation to avoid getting stuck inside each other
+                player1.x += nx * (overlap * (m2 / total_m))
+                player1.y += ny * (overlap * (m2 / total_m))
+                player2.x -= nx * (overlap * (m1 / total_m))
+                player2.y -= ny * (overlap * (m1 / total_m))
+
+                # Velocity vectors
+                v1n = player1.dx * nx + player1.dy * ny
+                v2n = player2.dx * nx + player2.dy * ny
+
+                v1t_x = player1.dx - v1n * nx
+                v1t_y = player1.dy - v1n * ny
+                v2t_x = player2.dx - v2n * nx
+                v2t_y = player2.dy - v2n * ny
+
+                # 1D Elastic Collision along normal vector
+                v1n_after = (v1n * (m1 - m2) + 2 * m2 * v2n) / total_m
+                v2n_after = (v2n * (m2 - m1) + 2 * m1 * v1n) / total_m
+
+                player1.dx = v1t_x + v1n_after * nx
+                player1.dy = v1t_y + v1n_after * ny
+                player2.dx = v2t_x + v2n_after * nx
+                player2.dy = v2t_y + v2n_after * ny
+
             projs1 = player1.fire_projectile(current_time)
             if projs1:
                 projectiles.extend(projs1)
-                sound.play('attack1')
+                if snd1: snd1.play()
 
             projs2 = player2.fire_projectile(current_time)
             if projs2:
                 projectiles.extend(projs2)
-                sound.play('attack2')
+                if snd2: snd2.play()
 
-            # 투사체 이동
             for proj in projectiles:
                 proj.move()
-
-            # 충돌 검사
-            for proj in projectiles:
-                if not proj.alive:
-                    continue
+                if not proj.alive: continue
+                
+                # Check Collision
+                hit_target = None
+                hit_color = None
+                hit_effect_img = None
+                hit_snd = None
 
                 if proj.check_collision(player2):
-                    player2.take_damage(proj.damage)
-                    proj.alive = False
-                    sound.play('hit')
-                    for _ in range(PARTICLE_COUNT):
-                        particles.append(Particle(proj.x, proj.y, P1_PROJ_GLOW))
-                    damage_texts.append(
-                        DamageText(player2.x, player2.y - player2.size,
-                                   proj.damage, P1_COLOR_GLOW))
-
+                    hit_target, hit_color, hit_effect_img = player2, P1_PROJ_GLOW, player2.hit_effect_img
+                    hit_snd = p2_hit_snd
                 elif proj.check_collision(player1):
-                    player1.take_damage(proj.damage)
+                    hit_target, hit_color, hit_effect_img = player1, P2_PROJ_GLOW, player1.hit_effect_img
+                    hit_snd = p1_hit_snd
+
+                if hit_target:
+                    hit_target.take_damage(proj.damage)
                     proj.alive = False
-                    sound.play('hit')
-                    for _ in range(PARTICLE_COUNT):
-                        particles.append(Particle(proj.x, proj.y, P2_PROJ_GLOW))
-                    damage_texts.append(
-                        DamageText(player1.x, player1.y - player1.size,
-                                   proj.damage, P2_COLOR_GLOW))
+                    
+                    if hit_snd: hit_snd.play()
+                    elif hit_snd_global: hit_snd_global.play()
+
+                    # Melee Recoil (Deflect angle)
+                    if getattr(proj, 'is_melee', False) and getattr(proj, 'source_arm', None):
+                        # 역방향으로 튕기도록 각도를 크게 빼줌
+                        proj.source_arm.current_angle -= max(math.pi * 0.25, 0.8)
+
+                    if hit_effect_img:
+                        particles.append(Particle(proj.x, proj.y, None, custom_img=hit_effect_img))
+                    else:
+                        for _ in range(10): particles.append(Particle(proj.x, proj.y, hit_color))
+                    
+                    dt_color = P1_COLOR_GLOW if hit_target == player2 else P2_COLOR_GLOW
+                    damage_texts.append(DamageText(hit_target.x, hit_target.y - hit_target.size, proj.damage, dt_color, font_dmg))
 
             projectiles = [p for p in projectiles if p.alive]
+            for p in particles: p.update()
+            particles = [p for p in particles if p.lifetime > 0]
+            for dt in damage_texts: dt.update()
+            damage_texts = [dt for dt in damage_texts if dt.lifetime > 0]
 
-            for p in particles:
-                p.update()
-            particles = [p for p in particles if p.is_alive()]
-
-            for dt in damage_texts:
-                dt.update()
-            damage_texts = [dt for dt in damage_texts if dt.is_alive()]
-
-            # 승패 판정
             if not player1.alive:
-                game_over = True
-                winner_name = player2.name
-                winner_color = P2_COLOR_GLOW
-                sound.play('victory')
+                game_over, winner_name, winner_color = True, player2.name, P2_COLOR_GLOW
+                if vic_snd: vic_snd.play()
             elif not player2.alive:
-                game_over = True
-                winner_name = player1.name
-                winner_color = P1_COLOR_GLOW
-                sound.play('victory')
+                game_over, winner_name, winner_color = True, player1.name, P1_COLOR_GLOW
+                if vic_snd: vic_snd.play()
 
-        # ═══ 렌더 ═══
+        # Render
         draw_background(screen)
-
-        for proj in projectiles:
-            proj.draw(screen)
-
-        for p in particles:
-            p.draw(screen)
-
+        for proj in projectiles: proj.draw(screen)
+        for p in particles: p.draw(screen)
         player1.draw(screen)
         player2.draw(screen)
+        for dt in damage_texts: dt.draw(screen)
 
-        for dt in damage_texts:
-            dt.draw(screen)
+        # HUD
+        hud_y, bar_w, bar_h = 15, 300, 22
+        def draw_hp(x, y, name, color, w_color, hp, max_hp, is_right=False):
+            ts = font_hud.render(name, True, w_color)
+            screen.blit(ts, (x if not is_right else x + bar_w - ts.get_width(), hud_y - 2))
+            pygame.draw.rect(screen, COLOR_HP_BG, (x, y, bar_w, bar_h), border_radius=4)
+            r = hp / max_hp
+            cw = int(bar_w * r)
+            if cw > 0:
+                c = color if r >= 0.3 else COLOR_RED
+                pygame.draw.rect(screen, c, (x if not is_right else x + bar_w - cw, y, cw, bar_h), border_radius=4)
+            pygame.draw.rect(screen, COLOR_HP_BORDER, (x, y, bar_w, bar_h), width=2, border_radius=4)
+            hts = font_hud.render(f"{hp}/{max_hp}", True, COLOR_WHITE)
+            screen.blit(hts, (x + bar_w//2 - hts.get_width()//2, y + 2))
 
-        draw_hud(screen, player1, player2, font_hud)
+        draw_hp(20, hud_y+26, player1.name, COLOR_HP_RED, P1_COLOR_GLOW, player1.hp, player1.max_hp)
+        draw_hp(SCREEN_WIDTH-bar_w-20, hud_y+26, player2.name, COLOR_HP_BLUE, P2_COLOR_GLOW, player2.hp, player2.max_hp, True)
 
         if game_over:
-            draw_game_over(screen, winner_name, winner_color)
+            overlay = pygame.Surface((SCREEN_WIDTH, SCREEN_HEIGHT))
+            overlay.set_alpha(150); overlay.fill(COLOR_BLACK)
+            screen.blit(overlay, (0, 0))
+            wf = pygame.font.SysFont("malgungothic", 56, bold=True)
+            sf = pygame.font.SysFont("malgungothic", 24)
+            wt = wf.render(f"🏆 {winner_name} 승리!", True, winner_color)
+            st = sf.render("ESC: 메뉴로 돌아가기", True, COLOR_WHITE)
+            screen.blit(wt, (SCREEN_WIDTH//2 - wt.get_width()//2, SCREEN_HEIGHT//2 - 60))
+            screen.blit(st, (SCREEN_WIDTH//2 - st.get_width()//2, SCREEN_HEIGHT//2 + 20))
 
         pygame.display.flip()
         clock.tick(FPS)
 
-    pygame.quit()
-    sys.exit()
+def main():
+    try:
+        pygame.init()
+    except Exception as e:
+        print(f"Failed to load pygame: {e}")
+        return
 
+    screen = pygame.display.set_mode((SCREEN_WIDTH, SCREEN_HEIGHT))
+    pygame.display.set_caption("⚔️ 2D 자동 전투 시뮬레이터 UI 기반")
+    font = pygame.font.SysFont("malgungothic", 16)
+    large_font = pygame.font.SysFont("malgungothic", 24, bold=True)
+
+    while True:
+        # 1. Main Menu State
+        p1_conf, p2_conf = main_menu(screen, font, large_font)
+        
+        # 2. Battle State
+        run_battle(screen, p1_conf, p2_conf, font)
 
 if __name__ == "__main__":
     main()
